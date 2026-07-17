@@ -2,6 +2,9 @@
 # Shared helper functions for CoCo setup scripts.
 # Source this file: source "$(dirname "$0")/../common/helpers.sh"
 
+OSC_CSV="${OSC_CSV:-sandboxed-containers-operator.v1.13.0}"
+TRUSTEE_CSV="${TRUSTEE_CSV:-trustee-operator.v1.2.1}"
+
 function wait_for_deployment() {
   local deployment=$1
   local namespace=$2

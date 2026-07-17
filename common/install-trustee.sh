@@ -10,7 +10,6 @@ set -e
 
 source "$(dirname "$0")/../common/helpers.sh"
 
-TRUSTEE_CSV=${TRUSTEE_CSV:-"trustee-operator.v1.1.0"}
 TRUSTEE_APPROVAL=${TRUSTEE_APPROVAL:-"Automatic"}
 
 echo "=== Installing Trustee operator ==="

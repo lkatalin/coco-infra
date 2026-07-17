@@ -10,7 +10,6 @@ set -e
 
 source "$(dirname "$0")/../common/helpers.sh"
 
-OSC_CSV=${OSC_CSV:-"sandboxed-containers-operator.v1.12.0"}
 OSC_APPROVAL=${OSC_APPROVAL:-"Automatic"}
 
 echo "=== Installing OSC operator ==="
