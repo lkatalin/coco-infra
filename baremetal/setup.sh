@@ -28,6 +28,17 @@ fi
 
 STEP=0
 
+# Step 0: BIOS/hardware preflight (only when applying MachineConfig)
+if [[ "$SKIP_MACHINECONFIG" != "true" ]]; then
+  echo ""
+  echo "=== Step 0: BIOS/Hardware Preflight ==="
+  if ! TEE_TYPE="$TEE_TYPE" bash "$SCRIPT_DIR/check-bios.sh"; then
+    echo ""
+    echo "ERROR: BIOS/hardware preflight failed. Fix the above issues before running setup."
+    exit 1
+  fi
+fi
+
 # Step 1: MachineConfig for TDX + IOMMU
 STEP=$((STEP + 1))
 if [[ "$SKIP_MACHINECONFIG" == "true" ]]; then
