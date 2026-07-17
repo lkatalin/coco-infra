@@ -62,7 +62,7 @@ EOF
 
 echo "  Waiting for NFD worker pods..."
 for i in $(seq 1 30); do
-  READY=$(oc get pods -n openshift-nfd -l app.kubernetes.io/component=worker --no-headers 2>/dev/null | grep -c Running)
+  READY=$(oc get pods -n openshift-nfd -l app.kubernetes.io/component=worker --no-headers 2>/dev/null | grep -c Running || true)
   if [ "$READY" -ge 1 ] 2>/dev/null; then
     echo "  NFD worker pods running"
     break
