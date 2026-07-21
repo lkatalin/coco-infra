@@ -326,14 +326,15 @@ TAG=$(skopeo inspect --authfile ./cluster-pull-secret.json docker://${VERITY_IMA
 IMAGE=${VERITY_IMAGE}@${TAG}
 
 # Fetch rekor and RH cosign public keys
-curl -sL https://tuf-default.apps.rosa.rekor-prod.2jng.p3.openshiftapps.com/targets/rekor.pub -o rekor.pub
+REKOR_SERVER=https://rekor-server-sigstore-rekor-prod.apps.rosa.appsrep11ue1.tgem.p3.openshiftapps.com
+curl -sL "${REKOR_SERVER}/api/v1/log/publicKey" -o rekor.pub
 curl -sL https://security.access.redhat.com/data/63405576.txt -o cosign-pub-key.pem
 
 # Verify the image
 export REGISTRY_AUTH_FILE=./cluster-pull-secret.json
 export SIGSTORE_REKOR_PUBLIC_KEY=rekor.pub
 ./cosign verify --key cosign-pub-key.pem --output json \
-  --rekor-url=https://rekor-server-default.apps.rosa.rekor-prod.2jng.p3.openshiftapps.com \
+  --rekor-url="${REKOR_SERVER}" \
   $IMAGE > cosign_verify.log
 echo "  Image verified successfully"
 
