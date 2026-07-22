@@ -65,7 +65,7 @@ bash "$SCRIPT_DIR/../common/install-trustee.sh"
 STEP=$((STEP + 1))
 echo ""
 echo "=== Step ${STEP}/${TOTAL_STEPS}: Configuring Trustee ==="
-TRUSTEE_DIR="$SCRIPT_DIR/trustee" bash "$SCRIPT_DIR/../common/configure-trustee.sh"
+PLATFORM=baremetal TEE_TYPE="$TEE_TYPE" TRUSTEE_DIR="$SCRIPT_DIR/trustee" bash "$SCRIPT_DIR/../common/configure-trustee.sh"
 
 # Step 5: Install OSC
 STEP=$((STEP + 1))

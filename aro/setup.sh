@@ -38,7 +38,7 @@ TRUSTEE_CSV=trustee-operator.v1.0.0 TRUSTEE_APPROVAL=Manual bash "$SCRIPT_DIR/..
 # Step 3: Configure Trustee
 echo ""
 echo "=== Step 3/5: Configuring Trustee ==="
-TRUSTEE_ENV=gen TRUSTEE_DIR="$SCRIPT_DIR/trustee" bash "$SCRIPT_DIR/../common/configure-trustee.sh"
+PLATFORM=azure TRUSTEE_ENV=gen TRUSTEE_DIR="$SCRIPT_DIR/trustee" bash "$SCRIPT_DIR/../common/configure-trustee.sh"
 
 # Step 4: Install OSC
 echo ""

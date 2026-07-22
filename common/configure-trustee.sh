@@ -2,14 +2,20 @@
 set -e
 
 # Configure Trustee for confidential containers.
-# Creates TLS certs, TrusteeConfig, route, cosign verification,
-# pod VM measurements, RVPS reference values, and initdata.
+# Creates TLS certs, TrusteeConfig, route, image signature verification,
+# RVPS reference values (via veritas/coco-tools), and initdata.
 #
 # Works for both ARO and bare metal.
 #
 # Environment variables:
-#   TRUSTEE_ENV  - rhdp or gen (default: gen)
-#   TRUSTEE_DIR  - directory for trustee artifacts (default: ./trustee relative to caller)
+#   TRUSTEE_ENV      - rhdp or gen (default: gen)
+#   TRUSTEE_DIR      - directory for trustee artifacts (default: ./trustee relative to caller)
+#   PLATFORM         - azure or baremetal (required)
+#   TEE_TYPE         - tdx or snp (default: tdx)
+#   OCP_VERSION      - OCP version for baremetal (auto-detected if not set)
+#   COCO_TOOLS_IMAGE - coco-tools container (default: coco-tools:1.13)
+#   XFAM_FEATURES    - space-separated xfam CPU features for TDX (default: x87 sse avx avx512 pkru amx)
+#   MAX_CPU_COUNT    - max vCPU count for confidential VM (optional)
 
 source "$(dirname "$0")/../common/helpers.sh"
 
@@ -30,9 +36,30 @@ case "$TRUSTEE_ENV" in
     ;;
 esac
 
-if ! command -v skopeo >/dev/null 2>&1; then
-  echo "ERROR: skopeo is required. Install with: sudo dnf install -y skopeo" >&2
+if ! command -v podman >/dev/null 2>&1; then
+  echo "ERROR: podman is required. Install with: sudo dnf install -y container-tools" >&2
   exit 1
+fi
+
+PLATFORM=${PLATFORM:-""}
+TEE_TYPE=${TEE_TYPE:-"tdx"}
+OCP_VERSION=${OCP_VERSION:-""}
+COCO_TOOLS_IMAGE=${COCO_TOOLS_IMAGE:-"quay.io/openshift_sandboxed_containers/coco-tools:1.13"}
+XFAM_FEATURES=${XFAM_FEATURES:-"x87 sse avx avx512 pkru amx"}
+MAX_CPU_COUNT=${MAX_CPU_COUNT:-""}
+
+case "$PLATFORM" in
+  azure|baremetal)
+    ;;
+  *)
+    echo "ERROR: PLATFORM must be 'azure' or 'baremetal' (got '$PLATFORM')" >&2
+    exit 1
+    ;;
+esac
+
+if [[ "$PLATFORM" == "baremetal" && -z "$OCP_VERSION" ]]; then
+  OCP_VERSION=$(oc get clusterversion version -o jsonpath='{.status.desired.version}')
+  echo "  Auto-detected OCP version: $OCP_VERSION"
 fi
 
 mkdir -p "$TRUSTEE_DIR"
@@ -48,6 +75,8 @@ ORG_NAME=my_org
 
 echo "=== Configuring Trustee ==="
 echo "  Environment: $TRUSTEE_ENV"
+echo "  Platform:    $PLATFORM"
+echo "  TEE type:    $TEE_TYPE"
 echo "  Artifacts:   $TRUSTEE_DIR"
 
 # Wait for cert-manager webhook to be fully ready (TLS cert may take time after deployment is available)
@@ -299,109 +328,47 @@ default ExecProcessRequest := false
 EOF
 
 echo ""
-echo "=== Computing PCR8 hash ==="
+echo "=== Generating RVPS reference values ==="
 
-initial_pcr=0000000000000000000000000000000000000000000000000000000000000000
-hash=$(sha256sum initdata.toml | cut -d' ' -f1)
-PCR8_HASH=$(echo -n "$initial_pcr$hash" | xxd -r -p | sha256sum | cut -d' ' -f1)
-echo "  PCR 8: $PCR8_HASH"
-
-echo ""
-echo "=== Fetching pod VM measurements ==="
-
-curl -sO -L "https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64"
-mv cosign-linux-amd64 cosign
-chmod +x cosign
-
-# Download the pull secret from openshift
 oc get -n openshift-config secret/pull-secret -o json \
   | jq -r '.data.".dockerconfigjson"' \
   | base64 -d \
   | jq '.' > cluster-pull-secret.json
 
-OSC_VERSION=latest
-VERITY_IMAGE=registry.redhat.io/openshift-sandboxed-containers/osc-dm-verity-image
+VERITAS_ARGS=(
+  veritas
+  --platform "$PLATFORM"
+  --tee "$TEE_TYPE"
+  --authfile /pull-secret.json
+  --initdata /initdata.toml
+  -o /out
+)
 
-TAG=$(skopeo inspect --authfile ./cluster-pull-secret.json docker://${VERITY_IMAGE}:${OSC_VERSION} | jq -r .Digest)
-IMAGE=${VERITY_IMAGE}@${TAG}
-
-# Fetch rekor and RH cosign public keys
-REKOR_SERVER=https://rekor-server-sigstore-rekor-prod.apps.rosa.appsrep11ue1.tgem.p3.openshiftapps.com
-curl -sL "${REKOR_SERVER}/api/v1/log/publicKey" -o rekor.pub
-curl -sL https://security.access.redhat.com/data/63405576.txt -o cosign-pub-key.pem
-
-# Verify the image
-export REGISTRY_AUTH_FILE=./cluster-pull-secret.json
-export SIGSTORE_REKOR_PUBLIC_KEY=rekor.pub
-./cosign verify --key cosign-pub-key.pem --output json \
-  --rekor-url="${REKOR_SERVER}" \
-  $IMAGE > cosign_verify.log
-echo "  Image verified successfully"
-
-# Download measurements
-PODDIR=podvm
-PROOTF=""
-
-if [[ $TRUSTEE_ENV == "rhdp" ]]; then
-  PODDIR="/${PODDIR}"
-  PROOTF="--root $PODDIR"
-  sudo mkdir -p $PODDIR
-  sudo chown azure:azure $PODDIR
-else
-  mkdir -p $PODDIR
+if [[ "$PLATFORM" == "baremetal" ]]; then
+  VERITAS_ARGS+=(--ocp-version "$OCP_VERSION")
+  for feature in $XFAM_FEATURES; do
+    VERITAS_ARGS+=(--hw-xfam-allow "$feature")
+  done
+  if [[ -n "$MAX_CPU_COUNT" ]]; then
+    VERITAS_ARGS+=(--max-cpu-count "$MAX_CPU_COUNT")
+  fi
+elif [[ "$PLATFORM" == "azure" ]]; then
+  REKOR_SERVER=https://rekor-server-sigstore-rekor-prod.apps.rosa.appsrep11ue1.tgem.p3.openshiftapps.com
+  VERITAS_ARGS+=(
+    --rekor-url "$REKOR_SERVER"
+    --rekor-pub-key-url "${REKOR_SERVER}/api/v1/log/publicKey"
+  )
 fi
 
-podman pull $PROOTF --authfile cluster-pull-secret.json $IMAGE
-cid=$(podman create $PROOTF --entrypoint /bin/true $IMAGE)
-podman cp $PROOTF $cid:/image/measurements.json $PODDIR
-podman rm $PROOTF $cid
-JSON_DATA=$(cat $PODDIR/measurements.json)
+echo "  Running veritas via coco-tools container..."
+podman run --rm \
+  -v "$PWD":/out:Z \
+  -v "$PWD"/cluster-pull-secret.json:/pull-secret.json:z \
+  -v "$PWD"/initdata.toml:/initdata.toml:z \
+  "$COCO_TOOLS_IMAGE" \
+  "${VERITAS_ARGS[@]}"
 
-echo ""
-echo "=== Creating RVPS reference values ==="
-
-REFERENCE_VALUES_JSON=$(echo "$JSON_DATA" | jq \
-  --arg pcr8_val "$PCR8_HASH" '
-  (
-    (.measurements.sha256 | to_entries)
-    +
-    [{"key": "pcr08", "value": $pcr8_val}]
-  )
-  | map(
-      ([ (.value | ltrimstr("0x")) ]) as $val |
-      (.key | ltrimstr("pcr") | tonumber) as $idx |
-      [
-        {
-          "name": ("snp_" + .key),
-          "expiration": "2027-12-12T00:00:00Z",
-          "value": $val,
-          "sort_idx": $idx
-        },
-        {
-          "name": ("tdx_" + .key),
-          "expiration": "2027-12-12T00:00:00Z",
-          "value": $val,
-          "sort_idx": $idx
-        }
-      ]
-  )
-  | flatten
-  | sort_by(.sort_idx, .name)
-  | map(del(.sort_idx))
-' | sed 's/^/    /')
-
-cat > rvps-configmap.yaml <<EOF
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: trusteeconfig-rvps-reference-values
-  namespace: trustee-operator-system
-data:
-  reference-values.json: |
-$REFERENCE_VALUES_JSON
-EOF
-
-oc apply -f rvps-configmap.yaml
+oc apply -f rvps-reference-values.yaml
 
 oc patch kbsconfig trusteeconfig-kbs-config \
   -n trustee-operator-system \
