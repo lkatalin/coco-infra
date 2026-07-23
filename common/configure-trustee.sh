@@ -13,7 +13,7 @@ set -e
 #   PLATFORM         - azure or baremetal (required)
 #   TEE_TYPE         - tdx or snp (default: tdx)
 #   OCP_VERSION      - OCP version for baremetal (auto-detected if not set)
-#   COCO_TOOLS_IMAGE - coco-tools container (default: coco-tools:1.13)
+#   COCO_TOOLS_IMAGE - coco-tools container (default: coco-tools:latest)
 #   XFAM_FEATURES    - space-separated xfam CPU features for TDX (default: x87 sse avx avx512 pkru amx)
 #   MAX_CPU_COUNT    - max vCPU count for confidential VM (optional)
 
@@ -44,7 +44,7 @@ fi
 PLATFORM=${PLATFORM:-""}
 TEE_TYPE=${TEE_TYPE:-"tdx"}
 OCP_VERSION=${OCP_VERSION:-""}
-COCO_TOOLS_IMAGE=${COCO_TOOLS_IMAGE:-"quay.io/openshift_sandboxed_containers/coco-tools:1.13"}
+COCO_TOOLS_IMAGE=${COCO_TOOLS_IMAGE:-"quay.io/openshift_sandboxed_containers/coco-tools:latest"}
 XFAM_FEATURES=${XFAM_FEATURES:-"x87 sse avx avx512 pkru amx"}
 MAX_CPU_COUNT=${MAX_CPU_COUNT:-""}
 
